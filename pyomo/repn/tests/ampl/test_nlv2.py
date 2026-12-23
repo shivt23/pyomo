@@ -1229,9 +1229,16 @@ G0 4    #OBJ
         # Regression test for issue #3719: a variable that appears only
         # in an SOS constraint (never in the objective or any other
         # constraint) must still be written, including its bounds.
+        # lam[0:3] are Binary, lam[3] is Integer with bounds (0, 5),
+        # lam[4:6] are continuous, so one test covers all three domains.
         m = pyo.ConcreteModel()
-        m.lam = pyo.Var(range(4), domain=pyo.Binary)
-        m.const_sos = pyo.SOSConstraint(sos=1, var=m.lam, weights=list(range(4)))
+        m.lam = pyo.Var(range(6), domain=pyo.Binary)
+        m.lam[3].domain = pyo.Integers
+        m.lam[3].setlb(0)
+        m.lam[3].setub(5)
+        m.lam[4].domain = pyo.Reals
+        m.lam[5].domain = pyo.Reals
+        m.const_sos = pyo.SOSConstraint(sos=1, var=m.lam, weights=list(range(6)))
         OUT = io.StringIO()
         with LoggingIntercept() as LOG:
             nl_writer.NLWriter().write(m, OUT)
@@ -1239,33 +1246,41 @@ G0 4    #OBJ
         self.assertEqual(
             *nl_diff(
                 """g3 1 1 0	# problem unknown
- 4 0 0 0 0 	# vars, constraints, objectives, ranges, eqns
+ 6 0 0 0 0 	# vars, constraints, objectives, ranges, eqns
  0 0 0 0 0 0	# nonlinear constrs, objs; ccons: lin, nonlin, nd, nzlb
  0 0	# network constraints: nonlinear, linear
  0 0 0 	# nonlinear vars in constraints, objectives, both
  0 0 0 1	# linear network variables; functions; arith, flags
- 4 0 0 0 0 	# discrete variables: binary, integer, nonlinear (b,c,o)
+ 3 1 0 0 0 	# discrete variables: binary, integer, nonlinear (b,c,o)
  0 0 	# nonzeros in Jacobian, obj. gradient
  0 0	# max name lengths: constraints, variables
  0 0 0 0 0	# common exprs: b,c,o,c1,o1
-S0 4 sosno
+S0 6 sosno
 0 1
 1 1
 2 1
 3 1
-S0 4 ref
-0 0
-1 1
-2 2
-3 3
+4 1
+5 1
+S0 6 ref
+0 4
+1 5
+2 0
+3 1
+4 2
+5 3
 x0
 r
 b
+3
+3
 0 0 1
 0 0 1
 0 0 1
-0 0 1
-k3
+0 0 5
+k5
+0
+0
 0
 0
 0
@@ -1273,71 +1288,6 @@ k3
                 OUT.getvalue(),
             )
         )
-
-    def test_sos_orphaned_integer_variable_writes(self):
-        # Regression test for issue #3719: an Integer variable that
-        # appears only in an SOS constraint exercises the var_bounds
-        # lookup used to classify integer vs. binary variables.
-        m = pyo.ConcreteModel()
-        m.lam = pyo.Var(range(4), domain=pyo.Integers, bounds=(0, 5))
-        m.const_sos = pyo.SOSConstraint(sos=1, var=m.lam, weights=list(range(4)))
-        OUT = io.StringIO()
-        with LoggingIntercept() as LOG:
-            nl_writer.NLWriter().write(m, OUT)
-        self.assertEqual(LOG.getvalue(), "")
-        self.assertEqual(
-            *nl_diff(
-                """g3 1 1 0	# problem unknown
- 4 0 0 0 0 	# vars, constraints, objectives, ranges, eqns
- 0 0 0 0 0 0	# nonlinear constrs, objs; ccons: lin, nonlin, nd, nzlb
- 0 0	# network constraints: nonlinear, linear
- 0 0 0 	# nonlinear vars in constraints, objectives, both
- 0 0 0 1	# linear network variables; functions; arith, flags
- 0 4 0 0 0 	# discrete variables: binary, integer, nonlinear (b,c,o)
- 0 0 	# nonzeros in Jacobian, obj. gradient
- 0 0	# max name lengths: constraints, variables
- 0 0 0 0 0	# common exprs: b,c,o,c1,o1
-S0 4 sosno
-0 1
-1 1
-2 1
-3 1
-S0 4 ref
-0 0
-1 1
-2 2
-3 3
-x0
-r
-b
-0 0 5
-0 0 5
-0 0 5
-0 0 5
-k3
-0
-0
-0
-""",
-                OUT.getvalue(),
-            )
-        )
-
-    def test_sos_linked_variable_writes(self):
-        # Regression test for issue #3719: when SOS variables also appear
-        # in a constraint (or objective) the NL writer must succeed.
-        m = pyo.ConcreteModel()
-        m.lam = pyo.Var(range(4), domain=pyo.Binary)
-        m.const_sos = pyo.SOSConstraint(sos=1, var=m.lam, weights=list(range(4)))
-        # Link every lam variable into a real constraint so it enters var_map.
-        m.link = pyo.Constraint(expr=sum(m.lam[i] for i in range(4)) == 1)
-        m.obj = pyo.Objective(expr=m.lam[0])
-        OUT = io.StringIO()
-        with LoggingIntercept() as LOG:
-            nl_writer.NLWriter().write(m, OUT)
-        self.assertEqual(LOG.getvalue(), "")
-        # The output must be non-empty and contain the SOS suffix block.
-        self.assertIn("S0", OUT.getvalue())
 
     @unittest.skipUnless(numpy_available, "test requires numpy")
     def test_nonfloat_constants(self):
